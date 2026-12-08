@@ -180,17 +180,6 @@ _ARM_PACKET_ALIGNMENT = platform.machine().lower() in {
 }
 
 
-def _valid_packet_at(base, offset: int) -> bool:
-    length = ctypes.cast(
-        ctypes.byref(base.contents, offset + 8),
-        ctypes.POINTER(ctypes.c_uint16),
-    )[0]
-    if not 1 <= length <= _MAX_PACKET_LENGTH:
-        return False
-    # Running status is not permitted in a CoreMIDI packet.
-    return base[offset + 10] >= 0x80
-
-
 def _iter_packets(packet_list_ptr):
     """Yield each MIDI byte string in a CoreMIDI MIDIPacketList callback."""
     if not packet_list_ptr:
@@ -201,16 +190,8 @@ def _iter_packets(packet_list_ptr):
     if not 1 <= count <= _MAX_PACKET_COUNT:
         return
 
-    # Current Apple headers pack packet[0] at byte 4.  Retaining byte 8 as a
-    # fallback keeps compatibility with packet lists produced by older wrappers
-    # that used the platform's natural UInt64 alignment.
-    offset = next(
-        (candidate for candidate in (4, 8) if _valid_packet_at(base, candidate)),
-        None,
-    )
-    if offset is None:
-        return
-
+    # CoreMIDI packs the first packet immediately after the UInt32 count.
+    offset = 4
     for _ in range(count):
         length = ctypes.cast(
             ctypes.byref(base.contents, offset + 8),
