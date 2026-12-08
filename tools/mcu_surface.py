@@ -1158,10 +1158,11 @@ def _handle_cli(surface: VirtualMCU, line: str, stop: threading.Event):
             surface.soft_takeover_enabled = True
         elif arg in ("off", "0"):
             surface.soft_takeover_enabled = False
-            surface._soft_takeover.clear()
         else:
             print("  usage: takeover [on|off|toggle]")
             return
+        if not surface.soft_takeover_enabled:
+            surface._soft_takeover.clear()
         state = "ON" if surface.soft_takeover_enabled else "OFF (absolute)"
         print(f"  soft-takeover → {state}")
         try:
