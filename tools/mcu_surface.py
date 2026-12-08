@@ -198,6 +198,19 @@ def fader_touch(strip: int, down: bool) -> list:
     return [bytes([0x90, note, 0]), bytes([0x80, note, 0])]
 
 
+def packet_messages(packet: bytes):
+    """Split complete status-prefixed MIDI messages in a native packet."""
+    start = None
+    for index, value in enumerate(packet):
+        if value < 0x80 or value == 0xF7:
+            continue
+        if start is not None:
+            yield packet[start:index]
+        start = index
+    if start is not None:
+        yield packet[start:]
+
+
 def parse_mackie_sysex(msg: bytes):
     if len(msg) < 7 or msg[0] != 0xF0 or msg[-1] != 0xF7:
         return None
@@ -616,10 +629,11 @@ class VirtualMCU:
                 origin, received_at, msg = self._incoming.get_nowait()
             except queue.Empty:
                 break
-            if origin == "host":
-                self._handle_from_host(msg)
-            else:
-                self._handle_from_mix(received_at, msg)
+            for message in packet_messages(msg):
+                if origin == "host":
+                    self._handle_from_host(message)
+                else:
+                    self._handle_from_mix(received_at, message)
         self._flush_send_all_pending(time.monotonic())
 
     def _flush_send_all_pending(self, now: float, force: bool = False):
@@ -1303,6 +1317,12 @@ def cmd_selfcheck():
     check("fixed row2 strip8 is CC18", KNOB_FIXED_CC[(2, 8)] == 18)
     check("fixed row3 strip1 is CC71", KNOB_FIXED_CC[(3, 1)] == 71)
     check("fixed map excludes master CC119", FIXED_MASTER_CC not in KNOB_FIXED_CC.values())
+
+    events = [bytes.fromhex(data) for data in ("d0 40", "90 10 7f", "e0 00 40")]
+    check("grouped meter, lamp and fader events", list(packet_messages(b"".join(events))) == events)
+    query = sysex(DEVICE_ID_LC, CMD_DEVICE_QUERY)
+    check("complete SysEx alongside channel event",
+          list(packet_messages(query + events[0])) == [query, events[0]])
 
     print("\nSEND ALL protection")
     protected = VirtualMCU.__new__(VirtualMCU)
